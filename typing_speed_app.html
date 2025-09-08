@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Typing Speed Test — HTML + JS</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa4b2;--accent:#7c3aed;--good:#22c55e;--bad:#ef4444}
+    *{box-sizing:border-box;font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{margin:0;background:linear-gradient(180deg,#071024 0%,#071733 100%);color:#e6eef6;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px}
+    .app{width:920px;max-width:96%;background:rgba(255,255,255,0.03);padding:20px;border-radius:12px;box-shadow:0 6px 30px rgba(2,6,23,0.6)}
+    h1{margin:0 0 6px 0;font-size:20px}
+    p.lead{margin:0 0 18px 0;color:var(--muted)}
+    .controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+    select,input[type=number],button{background:transparent;border:1px solid rgba(255,255,255,0.08);color:inherit;padding:8px 10px;border-radius:8px}
+    button.primary{background:linear-gradient(90deg,var(--accent),#5b21b6);border:0;color:white;padding:8px 14px}
+    .card{background:var(--card);padding:14px;border-radius:10px;margin-bottom:12px}
+    .text-box{min-height:120px;padding:12px;border-radius:8px;background:rgba(255,255,255,0.02);line-height:1.6;overflow:auto;border:1px dashed rgba(255,255,255,0.03)}
+    .text-box .char{padding:0 1px}
+    .char.correct{color:var(--good)}
+    .char.incorrect{color:var(--bad);text-decoration:underline}
+    .char.current{background:rgba(255,255,255,0.04);border-bottom:2px solid rgba(255,255,255,0.06)}
+    textarea{width:100%;min-height:120px;padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    .stats{display:flex;gap:14px;flex-wrap:wrap}
+    .stat{flex:1;min-width:120px;padding:12px;background:rgba(255,255,255,0.02);border-radius:8px;text-align:center}
+    .stat .big{font-size:20px;font-weight:700}
+    footer{margin-top:10px;color:var(--muted);font-size:13px}
+    .small{font-size:13px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>Typing Speed Test</h1>
+    <p class="lead">Pure HTML + JavaScript — measure WPM, accuracy, correct chars and mistakes. Choose a duration and start typing.</p>
+
+    <div class="controls">
+      <label class="small">Duration:
+        <select id="duration">
+          <option value="15">15s</option>
+          <option value="30">30s</option>
+          <option value="60" selected>60s</option>
+        </select>
+      </label>
+
+      <label class="small">Sample:
+        <select id="sampleSelect"></select>
+      </label>
+
+      <button id="startBtn" class="primary">Start Test</button>
+      <button id="resetBtn">Reset</button>
+
+      <label class="small">Show live caret:
+        <input type="checkbox" id="showCaret" checked />
+      </label>
+    </div>
+
+    <div class="card">
+      <div id="sample" class="text-box" aria-live="polite"></div>
+    </div>
+
+    <div class="card">
+      <textarea id="input" placeholder="Start typing here..." disabled></textarea>
+      <div class="small" style="margin-top:8px">Tip: Press <strong>Start Test</strong> or focus the input to prepare. Test begins on first keystroke after starting.</div>
+    </div>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="small">Time Left</div>
+        <div id="timeLeft" class="big">60s</div>
+      </div>
+      <div class="stat">
+        <div class="small">WPM</div>
+        <div id="wpm" class="big">0</div>
+      </div>
+      <div class="stat">
+        <div class="small">Accuracy</div>
+        <div id="accuracy" class="big">100%</div>
+      </div>
+      <div class="stat">
+        <div class="small">Correct Chars</div>
+        <div id="correctChars" class="big">0</div>
+      </div>
+      <div class="stat">
+        <div class="small">Mistakes</div>
+        <div id="mistakes" class="big">0</div>
+      </div>
+    </div>
+
+    <footer>Made with plain HTML + JS — open-source, no libraries.</footer>
+  </main>
+
+  <script>
+    // --- Sample texts ---
+    const samples = [
+      "The quick brown fox jumps over the lazy dog.",
+      "Typing tests measure how fast and accurately you can type the displayed text.",
+      "Practice regularly: short focused sessions beat long unfocused ones.",
+      "JavaScript powers interactive web apps and runs in your browser without needing compilation.",
+      "Keep your fingers relaxed and aim for accuracy more than raw speed at first."
+    ];
+
+    // --- Elements ---
+    const sampleEl = document.getElementById('sample');
+    const sampleSelect = document.getElementById('sampleSelect');
+    const input = document.getElementById('input');
+    const startBtn = document.getElementById('startBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const durationSelect = document.getElementById('duration');
+    const showCaret = document.getElementById('showCaret');
+
+    const timeLeftEl = document.getElementById('timeLeft');
+    const wpmEl = document.getElementById('wpm');
+    const accuracyEl = document.getElementById('accuracy');
+    const correctCharsEl = document.getElementById('correctChars');
+    const mistakesEl = document.getElementById('mistakes');
+
+    // --- State ---
+    let charArray = []; // [{char, status: 'pending'|'correct'|'incorrect'}]
+    let started = false;
+    let finished = false;
+    let timer = null;
+    let timeLeft = parseInt(durationSelect.value,10);
+    let totalTyped = 0;
+    let correctChars = 0;
+    let mistakes = 0;
+    let startTime = null;
+
+    // populate sample select
+    samples.forEach((s,i)=>{
+      const opt = document.createElement('option');
+      opt.value = i; opt.textContent = s.slice(0,60) + (s.length>60? '...':'');
+      sampleSelect.appendChild(opt);
+    });
+
+    function loadSample(index=0){
+      const text = samples[index];
+      charArray = text.split('').map(ch=>({char:ch,status:'pending'}));
+      renderSample();
+    }
+
+    function renderSample(){
+      sampleEl.innerHTML = '';
+      charArray.forEach((c,idx)=>{
+        const span = document.createElement('span');
+        span.className = 'char ' + (c.status!=='pending'? c.status : '');
+        if(showCaret.checked && idx === getCursorPosition()) span.classList.add('current');
+        span.textContent = c.char;
+        sampleEl.appendChild(span);
+      });
+    }
+
+    function resetStats(){
+      totalTyped = 0; correctChars = 0; mistakes = 0; started = false; finished = false; startTime = null;
+      clearInterval(timer); timer = null;
+      timeLeft = parseInt(durationSelect.value,10);
+      timeLeftEl.textContent = timeLeft + 's';
+      wpmEl.textContent = '0'; accuracyEl.textContent = '100%'; correctCharsEl.textContent = '0'; mistakesEl.textContent = '0';
+      input.value = '';
+      input.disabled = true;
+      renderSample();
+    }
+
+    function startTest(){
+      resetStats();
+      input.disabled = false;
+      input.focus();
+      started = false; // will begin counting on first keystroke
+    }
+
+    function finishTest(){
+      finished = true;
+      input.disabled = true;
+      clearInterval(timer);
+      updateStats();
+      startBtn.textContent = 'Start Test';
+    }
+
+    function updateStats(){
+      // WPM calculation: correct characters / 5 / minutesElapsed
+      const secondsElapsed = ((Date.now() - (startTime||Date.now()))/1000) || 1;
+      const minutes = secondsElapsed/60;
+      const wpm = minutes>0 ? Math.round((correctChars/5)/minutes) : 0;
+      const accuracy = totalTyped>0 ? Math.round((correctChars/totalTyped)*100) : 100;
+      wpmEl.textContent = isFinite(wpm)? wpm : 0;
+      accuracyEl.textContent = accuracy + '%';
+      correctCharsEl.textContent = correctChars;
+      mistakesEl.textContent = mistakes;
+    }
+
+    function tick(){
+      timeLeft--;
+      timeLeftEl.textContent = timeLeft + 's';
+      if(timeLeft<=0){ finishTest(); }
+    }
+
+    function getCursorPosition(){
+      // cursor is next pending character index (first pending char)
+      for(let i=0;i<charArray.length;i++) if(charArray[i].status==='pending') return i;
+      return charArray.length; // at end
+    }
+
+    input.addEventListener('input', ()=>{
+      if(finished) return;
+      if(!started){
+        // start the timer on first real keystroke after Start
+        started = true; startTime = Date.now();
+        const dur = parseInt(durationSelect.value,10);
+        timeLeft = dur; timeLeftEl.textContent = timeLeft + 's';
+        timer = setInterval(()=>{ tick(); updateStats(); },1000);
+        startBtn.textContent = 'Running...';
+      }
+
+      const value = input.value;
+      totalTyped = value.length;
+      correctChars = 0; mistakes = 0;
+
+      // compare typed value to sample
+      for(let i=0;i<charArray.length;i++){
+        const expected = charArray[i].char;
+        const typed = value[i];
+        if(typed===undefined){ charArray[i].status = 'pending'; }
+        else if(typed === expected){ charArray[i].status = 'correct'; correctChars++; }
+        else { charArray[i].status = 'incorrect'; mistakes++; }
+      }
+
+      // handle typed characters beyond sample length
+      if(value.length > charArray.length){
+        // count the extra as mistakes but don't display
+        mistakes += value.length - charArray.length;
+      }
+
+      renderSample();
+      updateStats();
+    });
+
+    // keyboard navigation: allow Backspace etc to keep textarea synced; logic in input listener suffices
+
+    // controls
+    startBtn.addEventListener('click', ()=>{
+      if(startBtn.textContent === 'Running...') return; // already started
+      startTest();
+    });
+
+    resetBtn.addEventListener('click', ()=>{ loadSample(parseInt(sampleSelect.value,10)); resetStats(); });
+
+    durationSelect.addEventListener('change', ()=>{ timeLeft = parseInt(durationSelect.value,10); timeLeftEl.textContent = timeLeft + 's'; });
+    sampleSelect.addEventListener('change', ()=>{ loadSample(parseInt(sampleSelect.value,10)); resetStats(); });
+    showCaret.addEventListener('change', ()=>{ renderSample(); });
+
+    // initial load
+    loadSample(0);
+    resetStats();
+
+    // accessibility: start on focus if user wants
+    input.addEventListener('focus', ()=>{ /* no action — user must press Start */ });
+
+    // when timer expires automatically finish test
+    // also allow Enter key to finish early
+    input.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter' && started){ finishTest(); }
+    });
+  </script>
+</body>
+</html>
